@@ -37,8 +37,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--tl);outline-off
 .tile b{font:600 22px system-ui;font-variant-numeric:tabular-nums;display:block}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--ln)}
 .row:first-of-type{border-top:0}.row b{display:block;font-weight:600}
+select{width:160px}
 label{display:flex;justify-content:space-between;align-items:center;padding:6px 0}
-input{width:84px;padding:8px;border-radius:10px;border:1px solid var(--ln);background:#0f1623;color:var(--tx);font:inherit;text-align:right}
+input,select{width:84px;padding:8px;border-radius:10px;border:1px solid var(--ln);background:#0f1623;color:var(--tx);font:inherit;text-align:right}
 dialog{border:1px solid var(--ln);border-radius:20px;background:var(--pn);color:var(--tx);padding:12px;width:min(94vw,640px)}
 dialog video{width:100%;border-radius:12px;margin-bottom:8px}
 dialog::backdrop{background:#000b}
@@ -52,7 +53,11 @@ dialog::backdrop{background:#000b}
  <video id="vid" muted playsinline hidden></video>
  <button class="main" id="go" onclick="toggle()">Start recording</button>
  <div id="msg"></div>
- <div class="card" style="margin-top:12px"><h2>Trip so far</h2>
+ <div class="card" style="margin-top:12px"><h2>Music</h2>
+  <div style="display:flex;gap:8px"><input id="sp" placeholder="Paste Spotify playlist or album link" style="flex:1;width:auto;text-align:left"><button class="sec" onclick="loadSp()">Load</button></div>
+  <iframe id="spf" title="Spotify player" allow="encrypted-media" style="display:none;width:100%;height:152px;border:0;border-radius:14px;margin-top:10px"></iframe>
+  <p class="mu" style="margin-top:8px">Needs your hotspot. Log in to Spotify in Chrome (open.spotify.com) to hear full songs; otherwise you get 30-second previews.</p></div>
+ <div class="card"><h2>Trip so far</h2>
   <div class="grid"><div class="tile"><small>Distance</small><b id="t1">0.0 km</b></div><div class="tile"><small>Top speed</small><b id="t2">0</b></div>
   <div class="tile"><small>Hard brakes</small><b id="t3">0</b></div><div class="tile"><small>Impacts locked</small><b id="t4">0</b></div></div></div>
  <button class="sec" onclick="document.documentElement.requestFullscreen()">Full screen</button>
@@ -79,6 +84,8 @@ dialog::backdrop{background:#000b}
  <div class="card"><h2>Settings</h2>
   <label>Clip length (minutes)<input type="number" min="1" max="15" value="3" onchange="S.seg=+this.value||3"></label>
   <label>Clips to keep<input type="number" min="2" max="60" value="10" onchange="S.max=+this.value||10"></label>
+  <label>Video quality<select onchange="S.q=this.value"><option value="low">Low (1 Mbps)</option><option value="std" selected>Standard (1.5 Mbps)</option><option value="hi">High (3 Mbps)</option></select></label>
+  <label>Record sound<input type="checkbox" checked onchange="S.audio=this.checked" style="width:auto"></label>
   <label>Impact threshold (g)<input type="number" min="0.5" max="6" step="0.1" value="1.5" onchange="S.gt=+this.value||1.5"></label>
   <p class="mu">Locked clips are never deleted. Save clips to your phone to keep them after clearing browser data.</p></div>
 </section>
@@ -88,7 +95,7 @@ dialog::backdrop{background:#000b}
 
 <script>
 const $=s=>document.querySelector(s);
-const S={seg:3,max:10,gt:1.5,speed:0,lat:0,lon:0,g:1,obd:{},trip:[],dist:0,top:0,harsh:0,imp:0,prev:0,last:0,rec:false,obdOn:false};
+const S={q:'std',audio:true,seg:3,max:10,gt:1.5,speed:0,lat:0,lon:0,g:1,obd:{},trip:[],dist:0,top:0,harsh:0,imp:0,prev:0,last:0,rec:false,obdOn:false};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));
  b.classList.add('on');$('#'+b.dataset.t).classList.add('on');if(b.dataset.t=='log')renderLog()});
@@ -100,14 +107,15 @@ const put=(s,v)=>tx(s,'readwrite',o=>o.put(v)),all=s=>tx(s,'readonly',o=>o.getAl
 const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)};
 
 /* dashcam */
+const Q=()=>({low:{bps:1e6,fps:20},std:{bps:1.5e6,fps:24},hi:{bps:3e6,fps:30}})[S.q];
 let stream,rec,timer;const cv=$('#cv'),cx=cv.getContext('2d'),vid=$('#vid');
 async function toggle(){S.rec?stop():await start()}
 async function start(){
  try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:1280,height:720},audio:true});
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:1280,height:720},audio:S.audio});
   vid.srcObject=stream;await vid.play();
   try{S.wl=await navigator.wakeLock.request('screen')}catch{}
-  S.out=cv.captureStream(30);stream.getAudioTracks().forEach(t=>S.out.addTrack(t));
+  S.out=cv.captureStream(Q().fps);stream.getAudioTracks().forEach(t=>S.out.addTrack(t));
   S.rec=true;sensors();draw();newSeg();
   $('#go').textContent='Stop recording';$('#go').classList.add('stop');$('#stage').classList.add('rec');$('#st').textContent='Recording';$('#msg').textContent='';
  }catch(e){$('#msg').textContent='Could not start: '+e.message+'. Allow camera, microphone and location, and open this page over https.'}
@@ -126,7 +134,7 @@ function draw(){
 function newSeg(){
  const ch=[],id=Date.now();let lk=false;S.lockCur=()=>lk=true;
  const mt=MediaRecorder.isTypeSupported('video/mp4')?'video/mp4':'video/webm';
- const r=new MediaRecorder(S.out,{mimeType:mt,videoBitsPerSecond:4e6});
+ const r=new MediaRecorder(S.out,{mimeType:mt,videoBitsPerSecond:Q().bps,audioBitsPerSecond:64000});
  r.ondataavailable=e=>e.data.size&&ch.push(e.data);
  r.onstop=async()=>{await put('clips',{id,blob:new Blob(ch,{type:mt}),locked:lk,mt});await prune();if(S.rec)newSeg()};
  r.start();rec=r;timer=setTimeout(()=>r.state!='inactive'&&r.stop(),S.seg*60000);
@@ -208,6 +216,12 @@ const play=async id=>{const x=await get('clips',id);$('#pv').src=URL.createObjec
 const lk=async id=>{const x=await get('clips',id);x.locked=!x.locked;await put('clips',x);renderLog()};
 const dl=async id=>{const x=await get('clips',id);save(x.blob,'dashcam_'+id+(x.mt.includes('mp4')?'.mp4':'.webm'))};
 const rm=async(s,id)=>{await del(s,id);renderLog()};
+function loadSp(){
+ const m=$('#sp').value.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|track|artist|episode|show)\/([A-Za-z0-9]+)/);
+ if(!m){$('#msg').textContent='Paste a link like open.spotify.com/playlist/…';return}
+ $('#msg').textContent='';const f=$('#spf');f.src='https://open.spotify.com/embed/'+m[1]+'/'+m[2];f.style.display='block';
+ try{localStorage.sp=$('#sp').value}catch{}}
+try{if(localStorage.sp)$('#sp').value=localStorage.sp}catch{}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 const csv=async id=>{const x=await get('trips',id);
  const h='Time,Speed (km/h),Latitude,Longitude,G-force,RPM,Coolant (C),Engine load (%),Throttle (%),Battery (V)\n';
