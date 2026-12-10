@@ -52,10 +52,16 @@ dialog::backdrop{background:#000b}
  <div class="stage" id="stage"><canvas id="cv" width="1280" height="720"></canvas>
   <div class="pill"><span class="dot"></span><span id="st">Ready</span></div><div id="ab" hidden></div>
   <div class="hud"><div class="spd"><span id="hs">0</span><small>km/h</small></div><div id="hg" class="pill" style="position:static">1.00 g</div></div></div>
- <video id="vid" muted playsinline hidden></video>
+ <video id="vid" muted playsinline hidden></video><video id="vid2" muted playsinline hidden></video>
  <button class="main" id="go" onclick="toggle()">Start recording</button>
  <div id="msg"></div>
- <div class="card" style="margin-top:12px"><h2>AI assistant</h2>
+ <div class="card" style="margin-top:12px"><h2>Camera and performance</h2>
+  <label>Camera<select id="cam"><option value="back">Back camera</option><option value="front">Front camera</option></select></label>
+  <label>Record both (front inset)<input type="checkbox" style="width:auto" onchange="S.dual=this.checked"></label>
+  <label>Burn time and AI boxes into video<input type="checkbox" style="width:auto" onchange="S.ov=this.checked"></label>
+  <label>AI check speed<select onchange="S.aiMs=+this.value"><option value="800">Light</option><option value="400" selected>Balanced</option><option value="150">Fast</option></select></label>
+  <p id="cmsg" class="mu">Change these before you press Start. Burning time and boxes in is heavier and can cause lag.</p></div>
+ <div class="card"><h2>AI assistant</h2>
   <label>Live detection and warnings<input id="aic" type="checkbox" style="width:auto" onchange="this.checked?aiOn():aiOff()"></label>
   <p id="aist" class="mu">Off. Needs internet once to download the model.</p>
   <pre id="ailog" class="mu" style="white-space:pre-wrap;font:13px system-ui;margin-top:6px"></pre></div>
@@ -101,7 +107,7 @@ dialog::backdrop{background:#000b}
 
 <script>
 const $=s=>document.querySelector(s);
-const S={q:'std',audio:true,seg:3,max:10,gt:1.5,speed:0,lat:0,lon:0,g:1,obd:{},trip:[],dist:0,top:0,harsh:0,imp:0,prev:0,last:0,rec:false,obdOn:false};
+const S={q:'std',audio:true,aiMs:400,ov:false,pip:false,seg:3,max:10,gt:1.5,speed:0,lat:0,lon:0,g:1,obd:{},trip:[],dist:0,top:0,harsh:0,imp:0,prev:0,last:0,rec:false,obdOn:false};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));
  b.classList.add('on');$('#'+b.dataset.t).classList.add('on');if(b.dataset.t=='log')renderLog()});
@@ -114,29 +120,50 @@ const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createOb
 
 /* dashcam */
 const Q=()=>({low:{bps:1e6,fps:20},std:{bps:1.5e6,fps:24},hi:{bps:3e6,fps:30}})[S.q];
-let stream,rec,timer;const cv=$('#cv'),cx=cv.getContext('2d'),vid=$('#vid');
+let stream,rec,timer;const cv=$('#cv'),cx=cv.getContext('2d'),vid=$('#vid'),vid2=$('#vid2');
 async function toggle(){S.rec?stop():await start()}
 async function start(){
  try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:1280,height:720},audio:S.audio});
-  vid.srcObject=stream;await vid.play();
+  const v=$('#cam').value,cc=w=>({video:Object.assign({width:1280,height:720,frameRate:{ideal:Q().fps}},w=='front'?{facingMode:'user'}:w=='back'?{facingMode:'environment'}:{deviceId:{exact:w}}),audio:S.audio});
+  stream=await navigator.mediaDevices.getUserMedia(cc(v));vid.srcObject=stream;await vid.play();S.pip=false;
+  if(S.dual){let st2;
+   try{
+    st2=await navigator.mediaDevices.getUserMedia({video:{facingMode:v=='front'?'environment':'user',width:640,height:360,frameRate:{ideal:15}}});
+    await new Promise(r=>setTimeout(r,700));
+    const t=stream.getVideoTracks()[0];if(t.readyState!='live'||t.muted)throw Error('first camera stopped');
+    vid2.srcObject=st2;await vid2.play();S.st2=st2;S.pip=true;$('#cmsg').textContent='Recording both cameras.';
+   }catch(e){
+    st2&&st2.getTracks().forEach(t=>t.stop());
+    $('#cmsg').textContent='This phone cannot open both cameras at once. Recording one camera only.';
+    if(stream.getVideoTracks()[0].readyState!='live'){stream=await navigator.mediaDevices.getUserMedia(cc(v));vid.srcObject=stream;await vid.play()}
+   }}
+  $('#cam').disabled=true;
   try{S.wl=await navigator.wakeLock.request('screen')}catch{}
-  S.out=cv.captureStream(Q().fps);stream.getAudioTracks().forEach(t=>S.out.addTrack(t));
-  S.rec=true;sensors();draw();newSeg();
+  if(S.ov||S.pip){S.out=cv.captureStream(Q().fps);stream.getAudioTracks().forEach(t=>S.out.addTrack(t))}else S.out=stream;
+  S.rec=true;sensors();requestAnimationFrame(draw);newSeg();cams();
   $('#go').textContent='Stop recording';$('#go').classList.add('stop');$('#stage').classList.add('rec');$('#st').textContent='Recording';$('#msg').textContent='';
  }catch(e){$('#msg').textContent='Could not start: '+e.message+'. Allow camera, microphone and location, and open this page over https.'}
 }
 function stop(){
  S.rec=false;clearTimeout(timer);if(rec&&rec.state!='inactive')rec.stop();
- stream&&stream.getTracks().forEach(t=>t.stop());S.wl&&S.wl.release().catch(()=>{});
+ stream&&stream.getTracks().forEach(t=>t.stop());S.st2&&S.st2.getTracks().forEach(t=>t.stop());S.st2=null;S.pip=false;$('#cam').disabled=false;S.wl&&S.wl.release().catch(()=>{});
  $('#go').textContent='Start recording';$('#go').classList.remove('stop');$('#stage').classList.remove('rec');$('#st').textContent='Saved';endTrip();
 }
-function draw(){
- if(!S.rec)return;cx.drawImage(vid,0,0,1280,720);drawAI();
- cx.fillStyle='rgba(0,0,0,.55)';cx.fillRect(0,672,1280,48);cx.fillStyle='#fff';cx.font='26px monospace';
- cx.fillText(new Date().toLocaleString('en-IN')+'   '+Math.round(spd())+' km/h   '+S.lat.toFixed(5)+', '+S.lon.toFixed(5),16,704);
- requestAnimationFrame(draw);
+let lastD=0;
+function draw(now){
+ if(!S.rec)return;requestAnimationFrame(draw);
+ if(now-lastD<1000/(S.ov||S.pip?Q().fps:12)-4)return;lastD=now;
+ cx.drawImage(vid,0,0,1280,720);
+ if(S.pip){cx.drawImage(vid2,944,470,320,180);cx.strokeStyle='#fff';cx.lineWidth=3;cx.strokeRect(944,470,320,180)}
+ drawAI();
+ if(S.ov){cx.fillStyle='rgba(0,0,0,.55)';cx.fillRect(0,672,1280,48);cx.fillStyle='#fff';cx.font='26px monospace';
+  cx.fillText(new Date().toLocaleString('en-IN')+'   '+Math.round(spd())+' km/h   '+S.lat.toFixed(5)+', '+S.lon.toFixed(5),16,704)}
 }
+async function cams(){
+ try{const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind=='videoinput'),el=$('#cam'),cur=el.value;
+  el.innerHTML='<option value="back">Back camera (default)</option><option value="front">Front camera</option>'+d.map((x,i)=>`<option value="${x.deviceId}">${x.label||'Camera '+(i+1)}</option>`).join('');el.value=cur}catch{}
+}
+cams();
 function newSeg(){
  const ch=[],id=Date.now();let lk=false;S.lockCur=()=>lk=true;
  const mt=MediaRecorder.isTypeSupported('video/mp4')?'video/mp4':'video/webm';
@@ -245,7 +272,7 @@ async function aiLoop(){
   if(S.rec&&vid.readyState>1){
    let d=[];try{d=await AI.model.detect(vid,12,.45)}catch{}
    analyse(d.filter(x=>KEEP.includes(x.class)),performance.now()/1000)}
-  await new Promise(r=>setTimeout(r,100));
+  await new Promise(r=>setTimeout(r,S.aiMs));
  }
 }
 function lightCol(b){
