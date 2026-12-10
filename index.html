@@ -14,7 +14,7 @@ nav button.on{background:var(--pn);color:var(--am)}
 .card{background:var(--pn);border:1px solid var(--ln);border-radius:20px;padding:14px;margin-bottom:12px}
 h2{font:600 17px system-ui;margin-bottom:8px}
 small,.mu{color:var(--mu);font-size:13px}
-.stage{position:relative;border-radius:24px;overflow:hidden;background:#000;aspect-ratio:16/9;max-height:62dvh;margin:0 auto 12px;border:1px solid var(--ln)}
+.stage{--ar:1.7778;position:relative;border-radius:24px;overflow:hidden;background:#000;aspect-ratio:var(--ar);max-height:62dvh;width:min(100%,calc(62dvh*var(--ar)));margin:0 auto 12px;border:1px solid var(--ln)}
 .stage canvas{width:100%;height:100%;display:block;object-fit:contain}
 #dim{position:fixed;inset:0;z-index:50;background:#000;display:flex;align-items:center;justify-content:center;color:#2a2a2a}#dim[hidden]{display:none}
 .hud{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:flex-end;padding:14px;pointer-events:none}
@@ -49,7 +49,7 @@ dialog::backdrop{background:#000b}
 @media(orientation:landscape) and (max-height:520px){
  #drive.on{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0 14px;align-items:start}
  #drive>*{grid-column:2}
- #drive>.stage{grid-column:1;grid-row:1/span 30;position:sticky;top:0;max-height:calc(100dvh - 90px)}
+ #drive>.stage{grid-column:1;grid-row:1/span 30;position:sticky;top:0;max-height:calc(100dvh - 90px);width:min(100%,calc((100dvh - 90px)*var(--ar)))}
 }
 #msg{color:var(--rd);font-size:13px;min-height:18px;margin-top:8px}
 </style></head><body>
@@ -62,13 +62,19 @@ dialog::backdrop{background:#000b}
  <button class="main" id="go" onclick="toggle()">Start recording</button>
  <div style="margin-top:8px"><button class="sec" onclick="S.rec?(impact(true),toast('Clip locked')):toast('Start recording first')">Lock this clip</button><button class="sec" onclick="$('#dim').hidden=false">Dim screen</button><button class="sec" onclick="document.documentElement.requestFullscreen()">Full screen</button></div><div id="msg"></div>
  <div class="card" style="margin-top:12px"><h2>Camera and performance</h2>
+  <div style="margin-bottom:8px"><button class="sec" onclick="preset('smooth')">Smooth</button><button class="sec" onclick="preset('bal')">Balanced</button><button class="sec" onclick="preset('best')">Best quality</button></div>
   <label>Camera<select id="cam" data-k="cam"><option value="back">Back camera</option><option value="front">Front camera</option></select></label>
-  <label>Video quality<select data-k="q"><option value="low">Low (smoothest)</option><option value="std" selected>Standard</option><option value="hi">High</option></select></label>
+  <label>Resolution<select data-k="res"><option value="1080">1080p</option><option value="720" selected>720p</option><option value="480">480p</option></select></label>
+  <label>Frame rate<select data-k="fps"><option value="30">30 fps</option><option value="24" selected>24 fps</option><option value="15">15 fps</option></select></label>
+  <label>File size<select data-k="cmp"><option value="s">Small</option><option value="b" selected>Balanced</option><option value="h">Best quality</option></select></label>
+  <p id="est" class="mu"></p>
   <label>Record both (front inset)<input type="checkbox" data-k="dual" style="width:auto"></label>
   <label>Burn time and AI boxes into video<input type="checkbox" data-k="ov" style="width:auto"></label>
   <label>AI check speed<select data-k="aiMs" data-n="1"><option value="800">Light</option><option value="400" selected>Balanced</option><option value="150">Fast</option></select></label>
   <label>Lag guard (auto-slows AI)<input type="checkbox" data-k="guard" checked style="width:auto"></label>
-  <p id="cmsg" class="mu">Choose camera and quality before pressing Start. Rotate the phone before you start to record in portrait.</p></div>
+  <label>Live preview (off = least lag)<input type="checkbox" data-k="pv" checked style="width:auto"></label>
+  <label>Voice alerts<input type="checkbox" data-k="voice" checked style="width:auto"></label>
+  <p id="cmsg" class="mu">Settings are saved on this phone and apply to the next recording. Rotate the phone and the app rotates with it. If you rotate while recording, a new clip starts.</p></div>
  <div class="card"><h2>AI assistant</h2>
   <label>Live detection and warnings<input id="aic" type="checkbox" style="width:auto" onchange="this.checked?aiOn():aiOff()"></label>
   <p id="aist" class="mu">Off. Needs internet once to download the model.</p>
@@ -116,7 +122,7 @@ dialog::backdrop{background:#000b}
 
 <script>
 const $=s=>document.querySelector(s);
-const S={q:'std',audio:true,aiMs:400,ov:false,pip:false,seg:3,max:10,gt:1.5,speed:0,lat:0,lon:0,g:1,obd:{},trip:[],dist:0,top:0,harsh:0,imp:0,prev:0,last:0,rec:false,obdOn:false};
+const S={res:'720',fps:'24',cmp:'b',voice:true,pv:true,q:'std',audio:true,aiMs:400,ov:false,pip:false,seg:3,max:10,gt:1.5,speed:0,lat:0,lon:0,g:1,obd:{},trip:[],dist:0,top:0,harsh:0,imp:0,prev:0,last:0,rec:false,obdOn:false};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));
  b.classList.add('on');$('#'+b.dataset.t).classList.add('on');if(b.dataset.t=='log')renderLog()});
@@ -134,13 +140,14 @@ const put=(s,v)=>tx(s,'readwrite',o=>o.put(v)),all=s=>tx(s,'readonly',o=>o.getAl
 const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)};
 
 /* dashcam */
-const Q=()=>({low:{bps:1e6,fps:20},std:{bps:1.5e6,fps:24},hi:{bps:3e6,fps:30}})[S.q];
+const Q=()=>{const h=+S.res,w=Math.round(h*16/9),f=+S.fps;return{w,h,fps:f,bps:Math.round(w*h*f*({s:.045,b:.07,h:.1})[S.cmp])}};
 let stream,rec,timer;const cv=$('#cv'),cx=cv.getContext('2d'),vid=$('#vid'),vid2=$('#vid2');
 async function toggle(){S.rec?stop():await start()}
 async function start(){
  try{
-  const v=$('#cam').value,cc=w=>({video:Object.assign({width:1280,height:720,frameRate:{ideal:Q().fps}},w=='front'?{facingMode:'user'}:w=='back'?{facingMode:'environment'}:{deviceId:{exact:w}}),audio:S.audio});
-  stream=await navigator.mediaDevices.getUserMedia(cc(v));vid.srcObject=stream;await vid.play();S.pip=false;
+  const v=$('#cam').value,cc=w=>({video:Object.assign({width:Q().w,height:Q().h,frameRate:{ideal:Q().fps}},w=='front'?{facingMode:'user'}:w=='back'?{facingMode:'environment'}:{deviceId:{exact:w}}),audio:S.audio});
+  stream=await navigator.mediaDevices.getUserMedia(cc(v));vid.srcObject=stream;await vid.play();S.pip=false;S.t0=Date.now();
+  stream.getVideoTracks()[0].onended=()=>{if(S.rec){toast('Camera stopped. Restarting');stop();setTimeout(start,1500)}};
   fit();
   AI.ac=AI.ac||new AudioContext();lastR=performance.now();S.jank=16;S.gt0=lastR;
   if(S.dual){let st2;
@@ -166,14 +173,21 @@ function stop(){
  stream&&stream.getTracks().forEach(t=>t.stop());S.st2&&S.st2.getTracks().forEach(t=>t.stop());S.st2=null;S.pip=false;$('#cam').disabled=false;S.wl&&S.wl.release().catch(()=>{});
  $('#go').textContent='Start recording';$('#go').classList.remove('stop');$('#stage').classList.remove('rec');$('#st').textContent='Saved';endTrip();
 }
-function fit(){const por=vid.videoHeight>vid.videoWidth;
- if(!cv.dataset.f||(cv.height>cv.width)!==por){cv.dataset.f=1;cv.width=por?720:1280;cv.height=por?1280:720;sm.width=por?180:320;sm.height=por?320:180;$('#stage').style.aspectRatio=cv.width+'/'+cv.height}}
+function fit(){
+ const por=vid.videoHeight>vid.videoWidth,q=(S.ov||S.pip)?Q():{w:640,h:360},a=por?q.h:q.w,b=por?q.w:q.h;
+ if(cv.width!=a||cv.height!=b){cv.width=a;cv.height=b;sm.width=por?180:320;sm.height=por?320:180;$('#stage').style.setProperty('--ar',a/b)}}
+let por0=innerHeight>innerWidth;
+const idleAR=()=>{if(!S.rec)$('#stage').style.setProperty('--ar',innerHeight>innerWidth?.5625:1.7778)};
+addEventListener('resize',()=>setTimeout(()=>{const p=innerHeight>innerWidth;idleAR();
+ if(p!==por0){por0=p;if(S.rec&&rec&&rec.state!='inactive')rec.stop()}},400));
+idleAR();
 let lastD=0,lastR=0;
 function draw(now){
  if(!S.rec)return;requestAnimationFrame(draw);
  S.jank=S.jank*.9+(now-lastR)*.1;lastR=now;
  if(S.guard&&AI.on&&now-S.gt0>6000&&S.jank>40&&S.aiMs<2000){S.aiMs=Math.min(2000,S.aiMs*1.6);S.gt0=now;toast('Lag guard: AI slowed down')}
  if(now-lastD<1000/(S.ov||S.pip?Q().fps:12)-4)return;lastD=now;
+ if(!S.ov&&!S.pip&&!S.pv)return;
  fit();const W=cv.width,H=cv.height,vw=vid.videoWidth,vh=vid.videoHeight,k=Math.min(W/vw,H/vh);
  if(Math.abs(W/H-vw/vh)>.02){cx.fillStyle='#000';cx.fillRect(0,0,W,H)}
  cx.drawImage(vid,(W-vw*k)/2,(H-vh*k)/2,vw*k,vh*k);
@@ -229,6 +243,7 @@ setInterval(()=>{
  const o=S.obd;gauge('g1',s,200);gauge('g2',o.rpm,8000);gauge('g3',o.coolant,130);gauge('g4',o.load,100);
  $('#e1').textContent=o.throttle!=null?Math.round(o.throttle)+' %':'–';$('#e2').textContent=o.volt!=null?o.volt+' V':'–';
  if(S.limit>0&&s>S.limit)warn('spd',1,'Speed limit exceeded');
+ if(S.rec){const e=(Date.now()-S.t0)/1000|0;$('#st').textContent='Rec '+String(e/3600|0).padStart(2,'0')+':'+String(e/60%60|0).padStart(2,'0')+':'+String(e%60).padStart(2,'0')}
  $('#hs').textContent=Math.round(s);$('#hg').textContent=S.g.toFixed(2)+' g';
  $('#t1').textContent=S.dist.toFixed(1)+' km';$('#t2').textContent=Math.round(S.top)+' km/h';$('#t3').textContent=S.harsh;$('#t4').textContent=S.imp;
 },500);
@@ -347,7 +362,7 @@ function analyse(ds,t){
  AI.tracks=AI.tracks.filter(q=>t-q.seen<1);
 }
 function drawAI(){
- if(!AI.on)return;cx.lineWidth=3;cx.font='22px system-ui';
+ if(!AI.on)return;cx.lineWidth=Math.max(2,cv.width/400);cx.font=Math.round(cv.width/55)+'px system-ui';
  for(const d of AI.dets){
   cx.strokeStyle=cx.fillStyle=d.col;cx.strokeRect(d.x,d.y,d.w,d.h);
   cx.fillText(d.c+(d.ttc<9?' '+d.ttc.toFixed(1)+'s':''),d.x+4,Math.max(22,d.y-6));
@@ -358,7 +373,7 @@ function warn(key,lvl,msg){
  const b=$('#ab');b.textContent=msg;b.className='l'+lvl;b.hidden=false;clearTimeout(AI.bt);AI.bt=setTimeout(()=>b.hidden=true,3500);
  try{const a=AI.ac,o=a.createOscillator(),g=a.createGain();o.frequency.value=lvl>1?1000:600;g.gain.value=.2;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+(lvl>1?.4:.15))}catch{}
  navigator.vibrate&&navigator.vibrate(lvl>1?[200,80,200]:80);
- try{if(lvl>1)speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(msg))}catch{}
+ try{if(S.voice){if(lvl>1)speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(msg))}}catch{}
  if(document.hidden&&Notification.permission=='granted')navigator.serviceWorker.ready.then(r=>r.showNotification('DashDrive',{body:msg}));
  AI.log.unshift(new Date().toLocaleTimeString('en-IN')+'  '+msg);AI.log.length=Math.min(AI.log.length,6);$('#ailog').textContent=AI.log.join('\n');
  if(lvl>1&&S.rec)impact(true);
@@ -374,6 +389,13 @@ function loadSp(){
  $('#msg').textContent='';const f=$('#spf');f.src='https://open.spotify.com/embed/'+m[1]+'/'+m[2];f.style.display='block';
  try{localStorage.sp=$('#sp').value}catch{}}
 try{if(localStorage.sp)$('#sp').value=localStorage.sp}catch{}
+function preset(n){
+ const P={smooth:{res:'480',fps:'24',cmp:'s',aiMs:'800',ov:false,dual:false},bal:{res:'720',fps:'24',cmp:'b',aiMs:'400',ov:false,dual:false},best:{res:'1080',fps:'30',cmp:'h',aiMs:'150',ov:false,dual:false}}[n];
+ for(const k in P){const e=document.querySelector('[data-k='+k+']');if(e.type=='checkbox')e.checked=P[k];else e.value=P[k];e.onchange()}
+ toast('Preset applied. Starts with next recording.');
+}
+function est(){const q=Q(),mb=(q.bps+64000)*60/8e6;$('#est').textContent=q.h+'p, '+q.fps+' fps: about '+mb.toFixed(0)+' MB per minute ('+(mb*S.seg).toFixed(0)+' MB per clip)'}
+document.querySelectorAll('[data-k]').forEach(e=>{const o=e.onchange;e.onchange=()=>{o();est()}});est();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 const csv=async id=>{const x=await get('trips',id);
  const h='Time,Speed (km/h),Latitude,Longitude,G-force,RPM,Coolant (C),Engine load (%),Throttle (%),Battery (V)\n';
