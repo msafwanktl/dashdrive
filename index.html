@@ -14,8 +14,9 @@ nav button.on{background:var(--pn);color:var(--am)}
 .card{background:var(--pn);border:1px solid var(--ln);border-radius:20px;padding:14px;margin-bottom:12px}
 h2{font:600 17px system-ui;margin-bottom:8px}
 small,.mu{color:var(--mu);font-size:13px}
-.stage{position:relative;border-radius:24px;overflow:hidden;background:#000;aspect-ratio:16/9;margin-bottom:12px;border:1px solid var(--ln)}
-.stage canvas{width:100%;height:100%;display:block}
+.stage{position:relative;border-radius:24px;overflow:hidden;background:#000;aspect-ratio:16/9;max-height:62dvh;margin:0 auto 12px;border:1px solid var(--ln)}
+.stage canvas{width:100%;height:100%;display:block;object-fit:contain}
+#dim{position:fixed;inset:0;z-index:50;background:#000;display:flex;align-items:center;justify-content:center;color:#2a2a2a}#dim[hidden]{display:none}
 .hud{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:flex-end;padding:14px;pointer-events:none}
 .spd{font:300 64px/1 system-ui;font-variant-numeric:tabular-nums;text-shadow:0 2px 12px #000}
 .spd small{display:block;color:#fff;opacity:.7}
@@ -54,13 +55,15 @@ dialog::backdrop{background:#000b}
   <div class="hud"><div class="spd"><span id="hs">0</span><small>km/h</small></div><div id="hg" class="pill" style="position:static">1.00 g</div></div></div>
  <video id="vid" muted playsinline hidden></video><video id="vid2" muted playsinline hidden></video>
  <button class="main" id="go" onclick="toggle()">Start recording</button>
- <div id="msg"></div>
+ <div style="margin-top:8px"><button class="sec" onclick="S.rec?(impact(true),toast('Clip locked')):toast('Start recording first')">Lock this clip</button><button class="sec" onclick="$('#dim').hidden=false">Dim screen</button><button class="sec" onclick="document.documentElement.requestFullscreen()">Full screen</button></div><div id="msg"></div>
  <div class="card" style="margin-top:12px"><h2>Camera and performance</h2>
-  <label>Camera<select id="cam"><option value="back">Back camera</option><option value="front">Front camera</option></select></label>
-  <label>Record both (front inset)<input type="checkbox" style="width:auto" onchange="S.dual=this.checked"></label>
-  <label>Burn time and AI boxes into video<input type="checkbox" style="width:auto" onchange="S.ov=this.checked"></label>
-  <label>AI check speed<select onchange="S.aiMs=+this.value"><option value="800">Light</option><option value="400" selected>Balanced</option><option value="150">Fast</option></select></label>
-  <p id="cmsg" class="mu">Change these before you press Start. Burning time and boxes in is heavier and can cause lag.</p></div>
+  <label>Camera<select id="cam" data-k="cam"><option value="back">Back camera</option><option value="front">Front camera</option></select></label>
+  <label>Video quality<select data-k="q"><option value="low">Low (smoothest)</option><option value="std" selected>Standard</option><option value="hi">High</option></select></label>
+  <label>Record both (front inset)<input type="checkbox" data-k="dual" style="width:auto"></label>
+  <label>Burn time and AI boxes into video<input type="checkbox" data-k="ov" style="width:auto"></label>
+  <label>AI check speed<select data-k="aiMs" data-n="1"><option value="800">Light</option><option value="400" selected>Balanced</option><option value="150">Fast</option></select></label>
+  <label>Lag guard (auto-slows AI)<input type="checkbox" data-k="guard" checked style="width:auto"></label>
+  <p id="cmsg" class="mu">Choose camera and quality before pressing Start. Rotate the phone before you start to record in portrait.</p></div>
  <div class="card"><h2>AI assistant</h2>
   <label>Live detection and warnings<input id="aic" type="checkbox" style="width:auto" onchange="this.checked?aiOn():aiOff()"></label>
   <p id="aist" class="mu">Off. Needs internet once to download the model.</p>
@@ -72,7 +75,6 @@ dialog::backdrop{background:#000b}
  <div class="card"><h2>Trip so far</h2>
   <div class="grid"><div class="tile"><small>Distance</small><b id="t1">0.0 km</b></div><div class="tile"><small>Top speed</small><b id="t2">0</b></div>
   <div class="tile"><small>Hard brakes</small><b id="t3">0</b></div><div class="tile"><small>Impacts locked</small><b id="t4">0</b></div></div></div>
- <button class="sec" onclick="document.documentElement.requestFullscreen()">Full screen</button>
 </section>
 
 <section id="engine">
@@ -92,17 +94,19 @@ dialog::backdrop{background:#000b}
 
 <section id="log">
  <div class="card"><h2>Trips</h2><div id="tl"></div><button class="sec" onclick="endTrip().then(renderLog)">Save current trip</button></div>
- <div class="card"><h2>Clips</h2><div id="cl"></div></div>
+ <div class="card"><h2>Clips</h2><div id="cl"></div><p id="sm" class="mu" style="margin:8px 0"></p><button class="sec" onclick="clearClips()">Delete all unlocked clips</button></div>
  <div class="card"><h2>Settings</h2>
-  <label>Clip length (minutes)<input type="number" min="1" max="15" value="3" onchange="S.seg=+this.value||3"></label>
-  <label>Clips to keep<input type="number" min="2" max="60" value="10" onchange="S.max=+this.value||10"></label>
-  <label>Video quality<select onchange="S.q=this.value"><option value="low">Low (1 Mbps)</option><option value="std" selected>Standard (1.5 Mbps)</option><option value="hi">High (3 Mbps)</option></select></label>
-  <label>Record sound<input type="checkbox" checked onchange="S.audio=this.checked" style="width:auto"></label>
-  <label>Impact threshold (g)<input type="number" min="0.5" max="6" step="0.1" value="1.5" onchange="S.gt=+this.value||1.5"></label>
-  <p class="mu">Locked clips are never deleted. Save clips to your phone to keep them after clearing browser data.</p></div>
+  <label>Clip length (minutes)<input type="number" data-k="seg" min="1" max="15" value="3"></label>
+  <label>Clips to keep<input type="number" data-k="max" min="2" max="60" value="10"></label>
+  <label>Impact threshold (g)<input type="number" data-k="gt" min="0.5" max="6" step="0.1" value="1.5"></label>
+  <label>Speed limit alert (km/h, 0 = off)<input type="number" data-k="limit" min="0" max="200" value="0"></label>
+  <label>Record sound<input type="checkbox" data-k="audio" checked style="width:auto"></label>
+  <label>Auto-start when charger connects<input type="checkbox" data-k="auto" style="width:auto"></label>
+  <p class="mu">Locked clips are never deleted. Your settings are remembered.</p></div>
 </section>
 </main>
 <nav><button class="on" data-t="drive">Drive</button><button data-t="engine">Engine</button><button data-t="log">Library</button></nav>
+<div id="dim" hidden onclick="this.hidden=true">Recording. Tap to wake the screen.</div>
 <dialog id="dlg"><video id="pv" controls playsinline></video><button class="sec" onclick="dlg.close();pv.pause()">Close</button></dialog>
 
 <script>
@@ -112,6 +116,12 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));
  b.classList.add('on');$('#'+b.dataset.t).classList.add('on');if(b.dataset.t=='log')renderLog()});
 
+try{var CFG=JSON.parse(localStorage.dd||'{}')}catch{var CFG={}}
+document.querySelectorAll('[data-k]').forEach(e=>{
+ const k=e.dataset.k,cb=e.type=='checkbox',num=e.type=='number'||e.dataset.n;
+ if(k in CFG){cb?e.checked=CFG[k]:e.value=CFG[k]}
+ const ap=()=>{S[k]=cb?e.checked:num?(+e.value||S[k]||0):e.value};
+ ap();e.onchange=()=>{ap();CFG[k]=cb?e.checked:e.value;try{localStorage.dd=JSON.stringify(CFG)}catch{}}});
 /* storage */
 const dbp=new Promise(r=>{const q=indexedDB.open('dashdrive',1);q.onupgradeneeded=()=>{q.result.createObjectStore('clips',{keyPath:'id'});q.result.createObjectStore('trips',{keyPath:'id'})};q.onsuccess=()=>r(q.result)});
 const tx=async(s,m,f)=>{const d=await dbp;return new Promise((res,rej)=>{const r=f(d.transaction(s,m).objectStore(s));r.onsuccess=()=>res(r.result);r.onerror=rej})};
@@ -126,6 +136,8 @@ async function start(){
  try{
   const v=$('#cam').value,cc=w=>({video:Object.assign({width:1280,height:720,frameRate:{ideal:Q().fps}},w=='front'?{facingMode:'user'}:w=='back'?{facingMode:'environment'}:{deviceId:{exact:w}}),audio:S.audio});
   stream=await navigator.mediaDevices.getUserMedia(cc(v));vid.srcObject=stream;await vid.play();S.pip=false;
+  const por=vid.videoHeight>vid.videoWidth;cv.width=por?720:1280;cv.height=por?1280:720;sm.width=por?180:320;sm.height=por?320:180;$('#stage').style.aspectRatio=cv.width+'/'+cv.height;
+  AI.ac=AI.ac||new AudioContext();lastR=performance.now();S.jank=16;S.gt0=lastR;
   if(S.dual){let st2;
    try{
     st2=await navigator.mediaDevices.getUserMedia({video:{facingMode:v=='front'?'environment':'user',width:640,height:360,frameRate:{ideal:15}}});
@@ -149,19 +161,24 @@ function stop(){
  stream&&stream.getTracks().forEach(t=>t.stop());S.st2&&S.st2.getTracks().forEach(t=>t.stop());S.st2=null;S.pip=false;$('#cam').disabled=false;S.wl&&S.wl.release().catch(()=>{});
  $('#go').textContent='Start recording';$('#go').classList.remove('stop');$('#stage').classList.remove('rec');$('#st').textContent='Saved';endTrip();
 }
-let lastD=0;
+let lastD=0,lastR=0;
 function draw(now){
  if(!S.rec)return;requestAnimationFrame(draw);
+ S.jank=S.jank*.9+(now-lastR)*.1;lastR=now;
+ if(S.guard&&AI.on&&now-S.gt0>6000&&S.jank>40&&S.aiMs<2000){S.aiMs=Math.min(2000,S.aiMs*1.6);S.gt0=now;toast('Lag guard: AI slowed down')}
  if(now-lastD<1000/(S.ov||S.pip?Q().fps:12)-4)return;lastD=now;
- cx.drawImage(vid,0,0,1280,720);
- if(S.pip){cx.drawImage(vid2,944,470,320,180);cx.strokeStyle='#fff';cx.lineWidth=3;cx.strokeRect(944,470,320,180)}
+ const W=cv.width,H=cv.height,vw=vid.videoWidth,vh=vid.videoHeight,k=Math.min(W/vw,H/vh);
+ if(Math.abs(W/H-vw/vh)>.02){cx.fillStyle='#000';cx.fillRect(0,0,W,H)}
+ cx.drawImage(vid,(W-vw*k)/2,(H-vh*k)/2,vw*k,vh*k);
+ if(S.pip){const pw=Math.round(W*(H>W?.4:.25)),ph=Math.round(pw*vid2.videoHeight/vid2.videoWidth),px=W-pw-16,py=H-ph-64;
+  cx.drawImage(vid2,px,py,pw,ph);cx.strokeStyle='#fff';cx.lineWidth=3;cx.strokeRect(px,py,pw,ph)}
  drawAI();
- if(S.ov){cx.fillStyle='rgba(0,0,0,.55)';cx.fillRect(0,672,1280,48);cx.fillStyle='#fff';cx.font='26px monospace';
-  cx.fillText(new Date().toLocaleString('en-IN')+'   '+Math.round(spd())+' km/h   '+S.lat.toFixed(5)+', '+S.lon.toFixed(5),16,704)}
+ if(S.ov){cx.fillStyle='rgba(0,0,0,.55)';cx.fillRect(0,H-48,W,48);cx.fillStyle='#fff';cx.font=Math.round(W/50)+'px monospace';
+  cx.fillText(new Date().toLocaleString('en-IN')+'   '+Math.round(spd())+' km/h   '+S.lat.toFixed(5)+', '+S.lon.toFixed(5),16,H-16)}
 }
 async function cams(){
  try{const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind=='videoinput'),el=$('#cam'),cur=el.value;
-  el.innerHTML='<option value="back">Back camera (default)</option><option value="front">Front camera</option>'+d.map((x,i)=>`<option value="${x.deviceId}">${x.label||'Camera '+(i+1)}</option>`).join('');el.value=cur}catch{}
+  el.innerHTML='<option value="back">Back camera (default)</option><option value="front">Front camera</option>'+d.map((x,i)=>`<option value="${x.deviceId}">${x.label||'Camera '+(i+1)}</option>`).join('');el.value=[...el.options].some(o=>o.value==S.cam)?S.cam:cur}catch{}
 }
 cams();
 function newSeg(){
@@ -172,7 +189,11 @@ function newSeg(){
  r.onstop=async()=>{await put('clips',{id,blob:new Blob(ch,{type:mt}),locked:lk,mt});await prune();if(S.rec)newSeg()};
  r.start();rec=r;timer=setTimeout(()=>r.state!='inactive'&&r.stop(),S.seg*60000);
 }
-async function prune(){const c=(await all('clips')).filter(x=>!x.locked).sort((a,b)=>a.id-b.id);while(c.length>S.max)await del('clips',c.shift().id)}
+async function prune(){const c=(await all('clips')).filter(x=>!x.locked).sort((a,b)=>a.id-b.id);
+ let ex=c.length-S.max;try{const e=await navigator.storage.estimate();if(e.usage/e.quota>.85)ex=Math.max(ex,3)}catch{}
+ while(ex-->0&&c.length>1)await del('clips',c.shift().id)}
+async function clearClips(){for(const c of await all('clips'))if(!c.locked)await del('clips',c.id);renderLog()}
+function toast(m){const b=$('#ab');b.textContent=m;b.className='l1';b.hidden=false;clearTimeout(AI.bt);AI.bt=setTimeout(()=>b.hidden=true,2200)}
 async function impact(ai){
  if(!ai)S.imp++;S.lockCur&&S.lockCur();
  const c=(await all('clips')).sort((a,b)=>b.id-a.id)[0];if(c){c.locked=true;put('clips',c)}
@@ -200,6 +221,7 @@ setInterval(()=>{
  }
  const o=S.obd;gauge('g1',s,200);gauge('g2',o.rpm,8000);gauge('g3',o.coolant,130);gauge('g4',o.load,100);
  $('#e1').textContent=o.throttle!=null?Math.round(o.throttle)+' %':'–';$('#e2').textContent=o.volt!=null?o.volt+' V':'–';
+ if(S.limit>0&&s>S.limit)warn('spd',1,'Speed limit exceeded');
  $('#hs').textContent=Math.round(s);$('#hg').textContent=S.g.toFixed(2)+' g';
  $('#t1').textContent=S.dist.toFixed(1)+' km';$('#t2').textContent=Math.round(S.top)+' km/h';$('#t3').textContent=S.harsh;$('#t4').textContent=S.imp;
 },500);
@@ -241,6 +263,7 @@ function demo(){S.demo=!S.demo;S.obdOn=S.demo;if(!S.demo)S.obd={};$('#dtc').text
 
 /* library */
 async function renderLog(){
+ navigator.storage&&navigator.storage.estimate().then(e=>$('#sm').textContent='Storage used: '+(e.usage/1e6).toFixed(0)+' MB of '+(e.quota/1e9).toFixed(1)+' GB');
  const c=(await all('clips')).sort((a,b)=>b.id-a.id),t=(await all('trips')).sort((a,b)=>b.id-a.id);
  $('#cl').innerHTML=c.map(x=>`<div class="row"><div><b>${new Date(x.id).toLocaleString('en-IN')}</b><small>${(x.blob.size/1e6).toFixed(1)} MB${x.locked?' · locked':''}</small></div><div><button onclick="play(${x.id})">Play</button><button onclick="lk(${x.id})">${x.locked?'Unlock':'Lock'}</button><button onclick="dl(${x.id})">Save</button><button onclick="rm('clips',${x.id})">Delete</button></div></div>`).join('')||'<p class="mu">No clips yet. Start recording on the Drive tab.</p>';
  $('#tl').innerHTML=t.map(x=>`<div class="row"><div><b>${new Date(x.id).toLocaleString('en-IN')}</b><small>${x.dist.toFixed(1)} km · top ${Math.round(x.top)} km/h · ${x.harsh} hard brakes</small></div><div><button onclick="csv(${x.id})">CSV</button><button onclick="rm('trips',${x.id})">Delete</button></div></div>`).join('')||'<p class="mu">No trips yet.</p>';
@@ -267,12 +290,16 @@ async function aiOn(){
  }catch(e){AI.on=false;$('#aic').checked=false;$('#aist').textContent='Could not load model: '+e.message}
 }
 function aiOff(){AI.on=false;AI.dets=[];$('#aist').textContent='Off'}
+const sm=document.createElement('canvas'),sg=sm.getContext('2d');sm.width=320;sm.height=180;
 async function aiLoop(){
  while(AI.on){
+  const t0=performance.now();
   if(S.rec&&vid.readyState>1){
-   let d=[];try{d=await AI.model.detect(vid,12,.45)}catch{}
+   sg.drawImage(vid,0,0,sm.width,sm.height);let d=[];
+   try{d=await AI.model.detect(sm,12,.45)}catch{}
    analyse(d.filter(x=>KEEP.includes(x.class)),performance.now()/1000)}
-  await new Promise(r=>setTimeout(r,S.aiMs));
+  const took=performance.now()-t0;
+  await new Promise(r=>setTimeout(r,Math.max(spd()<3?S.aiMs*3:S.aiMs,took*1.5)));
  }
 }
 function lightCol(b){
@@ -282,23 +309,23 @@ function lightCol(b){
  return r>gr&&r>1?'red':gr>r&&gr>1?'green':'?';
 }
 function analyse(ds,t){
- const sx=1280/vid.videoWidth,sy=720/vid.videoHeight,used=new Set(),v=spd();
+ const W=cv.width,H=cv.height,sx=W/sm.width,sy=H/sm.height,kx=vid.videoWidth/sm.width,ky=vid.videoHeight/sm.height,used=new Set(),v=spd();
  AI.dets=ds.map(d=>{
   const x=d.bbox[0]*sx,y=d.bbox[1]*sy,w=d.bbox[2]*sx,h=d.bbox[3]*sy,mx=x+w/2,my=y+h/2;
   let k=AI.tracks.find(q=>!used.has(q)&&q.c==d.class&&Math.hypot(q.mx-mx,q.my-my)<Math.max(120,q.w));
   if(!k){k={c:d.class,hist:[]};AI.tracks.push(k)}
   used.add(k);Object.assign(k,{mx,my,w,seen:t});k.hist.push([t,w,mx]);k.hist=k.hist.filter(p=>t-p[0]<1.5);
   const a=k.hist[0],b=k.hist[k.hist.length-1],dt=b[0]-a[0],ok=dt>.4,dw=ok?(b[1]-a[1])/dt:0,dx=ok?(b[2]-a[2])/dt:0;
-  const o={c:d.class,x,y,w,h,col:'#3fd0c9',ttc:dw>8?b[1]/dw:99};
+  const o={c:d.class,x,y,w,h,col:'#3fd0c9',ttc:dw>W*.006?b[1]/dw:99};
   if(ok){const pw=w+dw,ph=h*pw/w;o.pr=[mx+dx-pw/2,y-(ph-h)/2,pw,ph]}
-  const lane=mx>384&&mx<896&&y+h>360,veh=VEH.includes(d.class),vul=VUL.includes(d.class);
+  const lane=mx>W*.3&&mx<W*.7&&y+h>H*.5,veh=VEH.includes(d.class),vul=VUL.includes(d.class);
   if(lane&&(veh||vul)&&v>10){
    if(o.ttc<2){o.col='#ff5d5d';warn('c'+d.class,2,'Brake! '+d.class+' ahead')}
    else if(o.ttc<3.5){o.col='#ffb43a';warn('w'+d.class,1,'Closing on '+d.class)}}
-  if(veh&&lane&&w>500){o.col='#ffb43a';warn('close',1,'Too close to vehicle ahead')}
-  if(vul&&mx>256&&mx<1024&&h>120)warn('p'+d.class,1,d.class+' ahead');
-  if(d.class=='traffic light'&&h>40){const c=lightCol([d.bbox[0],d.bbox[1],d.bbox[2],d.bbox[3]]);o.c='light '+c;if(c=='red'){o.col='#ff5d5d';warn('rl',1,'Red light ahead')}}
-  if(d.class=='stop sign'&&h>60)warn('ss',1,'Stop sign ahead');
+  if(veh&&lane&&w>W*.39){o.col='#ffb43a';warn('close',1,'Too close to vehicle ahead')}
+  if(vul&&mx>W*.2&&mx<W*.8&&h>H*.17)warn('p'+d.class,1,d.class+' ahead');
+  if(d.class=='traffic light'&&h>H*.055){const c=lightCol([d.bbox[0]*kx,d.bbox[1]*ky,d.bbox[2]*kx,d.bbox[3]*ky]);o.c='light '+c;if(c=='red'){o.col='#ff5d5d';warn('rl',1,'Red light ahead')}}
+  if(d.class=='stop sign'&&h>H*.083)warn('ss',1,'Stop sign ahead');
   return o});
  AI.tracks=AI.tracks.filter(q=>t-q.seen<1);
 }
@@ -319,6 +346,11 @@ function warn(key,lvl,msg){
  AI.log.unshift(new Date().toLocaleTimeString('en-IN')+'  '+msg);AI.log.length=Math.min(AI.log.length,6);$('#ailog').textContent=AI.log.join('\n');
  if(lvl>1&&S.rec)impact(true);
 }
+navigator.getBattery&&navigator.getBattery().then(b=>{
+ const chk=()=>{
+  if(S.auto&&b.charging&&!S.rec&&document.visibilityState=='visible')start();
+  if(S.rec&&!b.charging){if(b.level<.05)stop();else if(b.level<.1)warn('bat',1,'Battery below 10 percent')}};
+ b.onchargingchange=chk;b.onlevelchange=chk;setTimeout(chk,2000)});
 function loadSp(){
  const m=$('#sp').value.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|track|artist|episode|show)\/([A-Za-z0-9]+)/);
  if(!m){$('#msg').textContent='Paste a link like open.spotify.com/playlist/…';return}
