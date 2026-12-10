@@ -43,17 +43,23 @@ input,select{width:84px;padding:8px;border-radius:10px;border:1px solid var(--ln
 dialog{border:1px solid var(--ln);border-radius:20px;background:var(--pn);color:var(--tx);padding:12px;width:min(94vw,640px)}
 dialog video{width:100%;border-radius:12px;margin-bottom:8px}
 dialog::backdrop{background:#000b}
+#ab{position:absolute;left:12px;right:12px;top:48px;padding:10px 14px;border-radius:14px;font:700 18px system-ui;text-align:center}
+.l1{background:#ffb43af0;color:#1b1200}.l2{background:#ff5d5df0;color:#fff}
 #msg{color:var(--rd);font-size:13px;min-height:18px;margin-top:8px}
 </style></head><body>
 <main>
 <section id="drive" class="on">
  <div class="stage" id="stage"><canvas id="cv" width="1280" height="720"></canvas>
-  <div class="pill"><span class="dot"></span><span id="st">Ready</span></div>
+  <div class="pill"><span class="dot"></span><span id="st">Ready</span></div><div id="ab" hidden></div>
   <div class="hud"><div class="spd"><span id="hs">0</span><small>km/h</small></div><div id="hg" class="pill" style="position:static">1.00 g</div></div></div>
  <video id="vid" muted playsinline hidden></video>
  <button class="main" id="go" onclick="toggle()">Start recording</button>
  <div id="msg"></div>
- <div class="card" style="margin-top:12px"><h2>Music</h2>
+ <div class="card" style="margin-top:12px"><h2>AI assistant</h2>
+  <label>Live detection and warnings<input id="aic" type="checkbox" style="width:auto" onchange="this.checked?aiOn():aiOff()"></label>
+  <p id="aist" class="mu">Off. Needs internet once to download the model.</p>
+  <pre id="ailog" class="mu" style="white-space:pre-wrap;font:13px system-ui;margin-top:6px"></pre></div>
+ <div class="card"><h2>Music</h2>
   <div style="display:flex;gap:8px"><input id="sp" placeholder="Paste Spotify playlist or album link" style="flex:1;width:auto;text-align:left"><button class="sec" onclick="loadSp()">Load</button></div>
   <iframe id="spf" title="Spotify player" allow="encrypted-media" style="display:none;width:100%;height:152px;border:0;border-radius:14px;margin-top:10px"></iframe>
   <p class="mu" style="margin-top:8px">Needs your hotspot. Log in to Spotify in Chrome (open.spotify.com) to hear full songs; otherwise you get 30-second previews.</p></div>
@@ -126,7 +132,7 @@ function stop(){
  $('#go').textContent='Start recording';$('#go').classList.remove('stop');$('#stage').classList.remove('rec');$('#st').textContent='Saved';endTrip();
 }
 function draw(){
- if(!S.rec)return;cx.drawImage(vid,0,0,1280,720);
+ if(!S.rec)return;cx.drawImage(vid,0,0,1280,720);drawAI();
  cx.fillStyle='rgba(0,0,0,.55)';cx.fillRect(0,672,1280,48);cx.fillStyle='#fff';cx.font='26px monospace';
  cx.fillText(new Date().toLocaleString('en-IN')+'   '+Math.round(spd())+' km/h   '+S.lat.toFixed(5)+', '+S.lon.toFixed(5),16,704);
  requestAnimationFrame(draw);
@@ -140,8 +146,8 @@ function newSeg(){
  r.start();rec=r;timer=setTimeout(()=>r.state!='inactive'&&r.stop(),S.seg*60000);
 }
 async function prune(){const c=(await all('clips')).filter(x=>!x.locked).sort((a,b)=>a.id-b.id);while(c.length>S.max)await del('clips',c.shift().id)}
-async function impact(){
- S.imp++;S.lockCur&&S.lockCur();
+async function impact(ai){
+ if(!ai)S.imp++;S.lockCur&&S.lockCur();
  const c=(await all('clips')).sort((a,b)=>b.id-a.id)[0];if(c){c.locked=true;put('clips',c)}
 }
 
@@ -216,6 +222,76 @@ const play=async id=>{const x=await get('clips',id);$('#pv').src=URL.createObjec
 const lk=async id=>{const x=await get('clips',id);x.locked=!x.locked;await put('clips',x);renderLog()};
 const dl=async id=>{const x=await get('clips',id);save(x.blob,'dashcam_'+id+(x.mt.includes('mp4')?'.mp4':'.webm'))};
 const rm=async(s,id)=>{await del(s,id);renderLog()};
+/* AI: object detection, time-to-collision, alerts */
+const AI={on:false,tracks:[],dets:[],cool:{},log:[]};
+const KEEP=['person','bicycle','car','motorcycle','bus','truck','traffic light','stop sign','dog','cat','cow','horse'];
+const VEH=['car','truck','bus','motorcycle'],VUL=['person','bicycle','dog','cat','cow','horse'];
+const load=u=>new Promise((r,j)=>{const e=document.createElement('script');e.src=u;e.onload=r;e.onerror=()=>j(Error('check internet'));document.head.appendChild(e)});
+async function aiOn(){
+ $('#aist').textContent='Loading model…';
+ try{
+  AI.ac=AI.ac||new AudioContext();
+  if(!AI.model){
+   await load('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
+   await load('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
+   AI.model=await cocoSsd.load({base:'lite_mobilenet_v2'})}
+  if('Notification'in window&&Notification.permission=='default')Notification.requestPermission();
+  AI.on=true;$('#aist').textContent='AI running (works while recording)';aiLoop();
+ }catch(e){AI.on=false;$('#aic').checked=false;$('#aist').textContent='Could not load model: '+e.message}
+}
+function aiOff(){AI.on=false;AI.dets=[];$('#aist').textContent='Off'}
+async function aiLoop(){
+ while(AI.on){
+  if(S.rec&&vid.readyState>1){
+   let d=[];try{d=await AI.model.detect(vid,12,.45)}catch{}
+   analyse(d.filter(x=>KEEP.includes(x.class)),performance.now()/1000)}
+  await new Promise(r=>setTimeout(r,100));
+ }
+}
+function lightCol(b){
+ const c=document.createElement('canvas');c.width=6;c.height=14;const g=c.getContext('2d');
+ g.drawImage(vid,b[0],b[1],b[2],b[3],0,0,6,14);const p=g.getImageData(0,0,6,14).data;let r=0,gr=0;
+ for(let i=0;i<p.length;i+=4){if(p[i]>170&&p[i+1]<110&&p[i+2]<110)r++;if(p[i+1]>150&&p[i]<130)gr++}
+ return r>gr&&r>1?'red':gr>r&&gr>1?'green':'?';
+}
+function analyse(ds,t){
+ const sx=1280/vid.videoWidth,sy=720/vid.videoHeight,used=new Set(),v=spd();
+ AI.dets=ds.map(d=>{
+  const x=d.bbox[0]*sx,y=d.bbox[1]*sy,w=d.bbox[2]*sx,h=d.bbox[3]*sy,mx=x+w/2,my=y+h/2;
+  let k=AI.tracks.find(q=>!used.has(q)&&q.c==d.class&&Math.hypot(q.mx-mx,q.my-my)<Math.max(120,q.w));
+  if(!k){k={c:d.class,hist:[]};AI.tracks.push(k)}
+  used.add(k);Object.assign(k,{mx,my,w,seen:t});k.hist.push([t,w,mx]);k.hist=k.hist.filter(p=>t-p[0]<1.5);
+  const a=k.hist[0],b=k.hist[k.hist.length-1],dt=b[0]-a[0],ok=dt>.4,dw=ok?(b[1]-a[1])/dt:0,dx=ok?(b[2]-a[2])/dt:0;
+  const o={c:d.class,x,y,w,h,col:'#3fd0c9',ttc:dw>8?b[1]/dw:99};
+  if(ok){const pw=w+dw,ph=h*pw/w;o.pr=[mx+dx-pw/2,y-(ph-h)/2,pw,ph]}
+  const lane=mx>384&&mx<896&&y+h>360,veh=VEH.includes(d.class),vul=VUL.includes(d.class);
+  if(lane&&(veh||vul)&&v>10){
+   if(o.ttc<2){o.col='#ff5d5d';warn('c'+d.class,2,'Brake! '+d.class+' ahead')}
+   else if(o.ttc<3.5){o.col='#ffb43a';warn('w'+d.class,1,'Closing on '+d.class)}}
+  if(veh&&lane&&w>500){o.col='#ffb43a';warn('close',1,'Too close to vehicle ahead')}
+  if(vul&&mx>256&&mx<1024&&h>120)warn('p'+d.class,1,d.class+' ahead');
+  if(d.class=='traffic light'&&h>40){const c=lightCol([d.bbox[0],d.bbox[1],d.bbox[2],d.bbox[3]]);o.c='light '+c;if(c=='red'){o.col='#ff5d5d';warn('rl',1,'Red light ahead')}}
+  if(d.class=='stop sign'&&h>60)warn('ss',1,'Stop sign ahead');
+  return o});
+ AI.tracks=AI.tracks.filter(q=>t-q.seen<1);
+}
+function drawAI(){
+ if(!AI.on)return;cx.lineWidth=3;cx.font='22px system-ui';
+ for(const d of AI.dets){
+  cx.strokeStyle=cx.fillStyle=d.col;cx.strokeRect(d.x,d.y,d.w,d.h);
+  cx.fillText(d.c+(d.ttc<9?' '+d.ttc.toFixed(1)+'s':''),d.x+4,Math.max(22,d.y-6));
+  if(d.pr){cx.setLineDash([8,6]);cx.strokeStyle='#ffb43a';cx.strokeRect(...d.pr);cx.setLineDash([])}}
+}
+function warn(key,lvl,msg){
+ const n=Date.now();if(AI.cool[key]>n)return;AI.cool[key]=n+(lvl>1?3000:7000);
+ const b=$('#ab');b.textContent=msg;b.className='l'+lvl;b.hidden=false;clearTimeout(AI.bt);AI.bt=setTimeout(()=>b.hidden=true,3500);
+ try{const a=AI.ac,o=a.createOscillator(),g=a.createGain();o.frequency.value=lvl>1?1000:600;g.gain.value=.2;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+(lvl>1?.4:.15))}catch{}
+ navigator.vibrate&&navigator.vibrate(lvl>1?[200,80,200]:80);
+ try{if(lvl>1)speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(msg))}catch{}
+ if(document.hidden&&Notification.permission=='granted')navigator.serviceWorker.ready.then(r=>r.showNotification('DashDrive',{body:msg}));
+ AI.log.unshift(new Date().toLocaleTimeString('en-IN')+'  '+msg);AI.log.length=Math.min(AI.log.length,6);$('#ailog').textContent=AI.log.join('\n');
+ if(lvl>1&&S.rec)impact(true);
+}
 function loadSp(){
  const m=$('#sp').value.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|track|artist|episode|show)\/([A-Za-z0-9]+)/);
  if(!m){$('#msg').textContent='Paste a link like open.spotify.com/playlist/…';return}
