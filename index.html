@@ -46,6 +46,11 @@ dialog video{width:100%;border-radius:12px;margin-bottom:8px}
 dialog::backdrop{background:#000b}
 #ab{position:absolute;left:12px;right:12px;top:48px;padding:10px 14px;border-radius:14px;font:700 18px system-ui;text-align:center}
 .l1{background:#ffb43af0;color:#1b1200}.l2{background:#ff5d5df0;color:#fff}
+@media(orientation:landscape) and (max-height:520px){
+ #drive.on{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0 14px;align-items:start}
+ #drive>*{grid-column:2}
+ #drive>.stage{grid-column:1;grid-row:1/span 30;position:sticky;top:0;max-height:calc(100dvh - 90px)}
+}
 #msg{color:var(--rd);font-size:13px;min-height:18px;margin-top:8px}
 </style></head><body>
 <main>
@@ -136,7 +141,7 @@ async function start(){
  try{
   const v=$('#cam').value,cc=w=>({video:Object.assign({width:1280,height:720,frameRate:{ideal:Q().fps}},w=='front'?{facingMode:'user'}:w=='back'?{facingMode:'environment'}:{deviceId:{exact:w}}),audio:S.audio});
   stream=await navigator.mediaDevices.getUserMedia(cc(v));vid.srcObject=stream;await vid.play();S.pip=false;
-  const por=vid.videoHeight>vid.videoWidth;cv.width=por?720:1280;cv.height=por?1280:720;sm.width=por?180:320;sm.height=por?320:180;$('#stage').style.aspectRatio=cv.width+'/'+cv.height;
+  fit();
   AI.ac=AI.ac||new AudioContext();lastR=performance.now();S.jank=16;S.gt0=lastR;
   if(S.dual){let st2;
    try{
@@ -161,13 +166,15 @@ function stop(){
  stream&&stream.getTracks().forEach(t=>t.stop());S.st2&&S.st2.getTracks().forEach(t=>t.stop());S.st2=null;S.pip=false;$('#cam').disabled=false;S.wl&&S.wl.release().catch(()=>{});
  $('#go').textContent='Start recording';$('#go').classList.remove('stop');$('#stage').classList.remove('rec');$('#st').textContent='Saved';endTrip();
 }
+function fit(){const por=vid.videoHeight>vid.videoWidth;
+ if(!cv.dataset.f||(cv.height>cv.width)!==por){cv.dataset.f=1;cv.width=por?720:1280;cv.height=por?1280:720;sm.width=por?180:320;sm.height=por?320:180;$('#stage').style.aspectRatio=cv.width+'/'+cv.height}}
 let lastD=0,lastR=0;
 function draw(now){
  if(!S.rec)return;requestAnimationFrame(draw);
  S.jank=S.jank*.9+(now-lastR)*.1;lastR=now;
  if(S.guard&&AI.on&&now-S.gt0>6000&&S.jank>40&&S.aiMs<2000){S.aiMs=Math.min(2000,S.aiMs*1.6);S.gt0=now;toast('Lag guard: AI slowed down')}
  if(now-lastD<1000/(S.ov||S.pip?Q().fps:12)-4)return;lastD=now;
- const W=cv.width,H=cv.height,vw=vid.videoWidth,vh=vid.videoHeight,k=Math.min(W/vw,H/vh);
+ fit();const W=cv.width,H=cv.height,vw=vid.videoWidth,vh=vid.videoHeight,k=Math.min(W/vw,H/vh);
  if(Math.abs(W/H-vw/vh)>.02){cx.fillStyle='#000';cx.fillRect(0,0,W,H)}
  cx.drawImage(vid,(W-vw*k)/2,(H-vh*k)/2,vw*k,vh*k);
  if(S.pip){const pw=Math.round(W*(H>W?.4:.25)),ph=Math.round(pw*vid2.videoHeight/vid2.videoWidth),px=W-pw-16,py=H-ph-64;
@@ -276,17 +283,27 @@ const rm=async(s,id)=>{await del(s,id);renderLog()};
 const AI={on:false,tracks:[],dets:[],cool:{},log:[]};
 const KEEP=['person','bicycle','car','motorcycle','bus','truck','traffic light','stop sign','dog','cat','cow','horse'];
 const VEH=['car','truck','bus','motorcycle'],VUL=['person','bicycle','dog','cat','cow','horse'];
+const WSRC=`importScripts('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js','https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
+let m;cocoSsd.load({base:'lite_mobilenet_v2'}).then(x=>{m=x;postMessage({ready:1,be:tf.getBackend()})}).catch(e=>postMessage({err:String(e)}));
+onmessage=async e=>{const b=e.data;let d=[];try{if(m)d=(await m.detect(b,12,.45)).map(x=>({class:x.class,bbox:x.bbox,score:x.score}))}catch{}b.close();postMessage({d})}`;
+const askW=async c=>{const b=await createImageBitmap(c);return Promise.race([new Promise(r=>{AI.w.onmessage=e=>r(e.data.d||[]);AI.w.postMessage(b,[b])}),new Promise(r=>setTimeout(()=>r([]),5000))])};
 const load=u=>new Promise((r,j)=>{const e=document.createElement('script');e.src=u;e.onload=r;e.onerror=()=>j(Error('check internet'));document.head.appendChild(e)});
 async function aiOn(){
  $('#aist').textContent='Loading model…';
  try{
   AI.ac=AI.ac||new AudioContext();
-  if(!AI.model){
-   await load('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
-   await load('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
-   AI.model=await cocoSsd.load({base:'lite_mobilenet_v2'})}
+  if(!AI.ready){
+   try{
+    AI.w=new Worker(URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})));
+    AI.be=(await new Promise((res,rej)=>{AI.w.onmessage=e=>e.data.err?rej(Error(e.data.err)):res(e.data);AI.w.onerror=()=>rej(Error('worker'));setTimeout(()=>rej(Error('timeout')),60000)})).be;
+   }catch(e){
+    AI.w&&AI.w.terminate();AI.w=null;
+    await load('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
+    await load('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
+    AI.model=await cocoSsd.load({base:'lite_mobilenet_v2'})}
+   AI.ready=true}
   if('Notification'in window&&Notification.permission=='default')Notification.requestPermission();
-  AI.on=true;$('#aist').textContent='AI running (works while recording)';aiLoop();
+  AI.on=true;$('#aist').textContent=AI.w?'AI running in a background thread ('+AI.be+')':'AI running on the main thread (may lag)';aiLoop();
  }catch(e){AI.on=false;$('#aic').checked=false;$('#aist').textContent='Could not load model: '+e.message}
 }
 function aiOff(){AI.on=false;AI.dets=[];$('#aist').textContent='Off'}
@@ -296,7 +313,7 @@ async function aiLoop(){
   const t0=performance.now();
   if(S.rec&&vid.readyState>1){
    sg.drawImage(vid,0,0,sm.width,sm.height);let d=[];
-   try{d=await AI.model.detect(sm,12,.45)}catch{}
+   try{d=AI.w?await askW(sm):await AI.model.detect(sm,12,.45)}catch{}
    analyse(d.filter(x=>KEEP.includes(x.class)),performance.now()/1000)}
   const took=performance.now()-t0;
   await new Promise(r=>setTimeout(r,Math.max(spd()<3?S.aiMs*3:S.aiMs,took*1.5)));
